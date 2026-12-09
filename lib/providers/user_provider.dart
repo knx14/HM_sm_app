@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 class UserProvider extends ChangeNotifier {
   String? _userId;
   String? _displayName;
+  String? _organization;
   bool _isLoading = false;
   String? _error;
 
@@ -15,6 +16,16 @@ class UserProvider extends ChangeNotifier {
     if (name != null && name.isNotEmpty) return name;
     return 'ユーザー';
   }
+
+  /// 保存済みの氏名。未取得のときの表示用「ユーザー」は含めない。
+  String? get storedDisplayName {
+    final name = _displayName?.trim();
+    if (name == null || name.isEmpty) return null;
+    return name;
+  }
+
+  /// 所属（`/api/v1/me` から取得するまでは null）
+  String? get organization => _organization;
 
   /// ローディング状態
   bool get isLoading => _isLoading;
@@ -39,6 +50,11 @@ class UserProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setOrganization(String? organization) {
+    _organization = organization;
+    notifyListeners();
+  }
+
   /// ローディング状態を設定
   void setLoading(bool loading) {
     _isLoading = loading;
@@ -56,6 +72,7 @@ class UserProvider extends ChangeNotifier {
   void clearUserId() {
     _userId = null;
     _displayName = null;
+    _organization = null;
     _error = null;
     _isLoading = false;
     notifyListeners();

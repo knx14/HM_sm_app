@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
@@ -36,6 +35,7 @@ import '../domain/measure_settings_store.dart';
 import '../domain/measurement_parser.dart';
 import '../domain/measurement_service.dart';
 import '../domain/measurement_number.dart';
+import '../domain/next_location_adjustment.dart';
 import '../domain/result_map_apply.dart';
 import 'farm_select_screen.dart';
 import 'measurement_settings_sheet.dart';
@@ -315,7 +315,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   bool _showMapHint = true;
   int _fetchVersion = 0;
   final Map<int, DateTime> _deletedPointIds = <int, DateTime>{};
-  static const Duration _manualLocationHoldDuration = Duration(seconds: 5);
+  final NextLocationAdjustment _nextLocationAdjustment =
+      NextLocationAdjustment();
 
   _SpotProgress? _activeSpot;
   String? _correctingSpotId;
@@ -423,18 +424,43 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     _manualCorrectedLocation = location;
     _confirmedLocation = location;
     _manualLocationHoldTimer?.cancel();
-    if (!holdBeforeGpsResume) return;
-    _manualLocationHoldTimer = Timer(_manualLocationHoldDuration, () {
-      if (!mounted || _correctingSpotId != null) return;
-      final gpsLocation = _currentGpsLocation;
-      setState(() {
-        _manualCorrectedLocation = null;
-        if (gpsLocation != null) {
-          _confirmedLocation = gpsLocation;
-        }
-      });
-      _persistSessionState();
+    if (!holdBeforeGpsResume) {
+      _nextLocationAdjustment.disarm();
+      return;
+    }
+    final generation = _nextLocationAdjustment.place(location);
+    _manualLocationHoldTimer = Timer(NextLocationAdjustment.holdDuration, () {
+      _onNextLocationHoldElapsed(generation);
     });
+  }
+
+  void _onNextLocationHoldElapsed(int generation) {
+    if (!mounted || _correctingSpotId != null) return;
+    final outcome = _nextLocationAdjustment.expire(
+      generation,
+      _currentGpsLocation,
+    );
+    final application = LocationHoldApplication.fromOutcome(outcome);
+    if (application == null) return;
+    final gpsLocation = _currentGpsLocation;
+    setState(() {
+      if (application.clearManual) {
+        _manualCorrectedLocation = null;
+      }
+      if (application.resumeToGps && gpsLocation != null) {
+        _confirmedLocation = gpsLocation;
+      }
+    });
+    if (application.gpsUnavailable) {
+      _appendLog('GPS位置がないため、現在地へ戻していません\n');
+    }
+    _persistSessionState();
+  }
+
+  void _releaseNextLocationAdjustment() {
+    _manualLocationHoldTimer?.cancel();
+    _nextLocationAdjustment.disarm();
+    _manualCorrectedLocation = null;
   }
 
   bool get _isUploading =>
@@ -540,6 +566,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   void dispose() {
     _recallTimeoutTimer?.cancel();
     _manualLocationHoldTimer?.cancel();
+    _nextLocationAdjustment.disarm();
     _positionSubscription?.cancel();
     SerialComm.removeDisconnectListener(_onUsbDisconnected);
     SerialComm.removeListener(_onReceive);
@@ -1079,12 +1106,11 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     final center = calculatePolygonCenter(polygon);
     // まずポリゴン中心をフォールバックとして設定
     // ステータスは _markerGeoStatus getter で自動計算されるため手動設定不要
-    _manualLocationHoldTimer?.cancel();
+    _releaseNextLocationAdjustment();
     setState(() {
       _selectedFarm = farm;
       _confirmedLocation = center;
       _currentGpsLocation = null;
-      _manualCorrectedLocation = null;
       _activeSpot = null;
       _correctingSpotId = null;
       _currentStep = SessionStep.measure;
@@ -1179,11 +1205,10 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
 
       if (nearestFarm == null || nearestCenter == null) return;
       final here = LatLng(pos.latitude, pos.longitude);
-      _manualLocationHoldTimer?.cancel();
+      _releaseNextLocationAdjustment();
       setState(() {
         _selectedFarm = nearestFarm;
         _currentGpsLocation = here;
-        _manualCorrectedLocation = null;
         _confirmedLocation = here;
         _currentStep = _bgDone ? SessionStep.measure : _currentStep;
         _showMapHint = true;
@@ -1230,10 +1255,9 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
       if (!mounted) return;
       // 赤マーカー位置を現在地に更新。
       // ステータスは _markerGeoStatus getter で自動計算される。
-      _manualLocationHoldTimer?.cancel();
+      _releaseNextLocationAdjustment();
       setState(() {
         _currentGpsLocation = here;
-        _manualCorrectedLocation = null;
         _confirmedLocation = here;
       });
       _persistSessionState();
@@ -1299,6 +1323,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
       );
       return;
     }
+    _releaseNextLocationAdjustment();
     final localPinId = DateTime.now().millisecondsSinceEpoch.toString();
     final spot = _SpotProgress(
       id: localPinId,
@@ -1801,19 +1826,45 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     return null;
   }
 
+  void _nudgeVisibleLocation({double latMeters = 0, double lngMeters = 0}) {
+    if (_correctingSpotId != null) {
+      _nudgeCorrectingSpot(latMeters: latMeters, lngMeters: lngMeters);
+      return;
+    }
+    _nudgeNextMeasurementLocation(latMeters: latMeters, lngMeters: lngMeters);
+  }
+
+  void _nudgeNextMeasurementLocation({
+    double latMeters = 0,
+    double lngMeters = 0,
+  }) {
+    if (_isSerialBusy || !_nextLocationAdjustment.arrowsVisible) return;
+    final origin =
+        _manualCorrectedLocation ?? _nextLocationAdjustment.provisional;
+    if (origin == null) return;
+    final next = offsetLatLngMeters(
+      origin,
+      latMeters: latMeters,
+      lngMeters: lngMeters,
+    );
+    if (next == null) return;
+    setState(() {
+      _setManualMeasurementLocation(next);
+    });
+    _persistSessionState();
+    _mapController?.animateCamera(CameraUpdate.newLatLng(next));
+  }
+
   void _nudgeCorrectingSpot({double latMeters = 0, double lngMeters = 0}) {
     if (_isSerialBusy) return;
     final spot = _spotById(_correctingSpotId);
     if (spot == null) return;
-    const metersPerLatitudeDegree = 111000.0;
-    final latDelta = latMeters / metersPerLatitudeDegree;
-    final lngScale = math.cos(spot.position.latitude * math.pi / 180);
-    if (lngScale.abs() < 0.000001) return;
-    final lngDelta = lngMeters / (metersPerLatitudeDegree * lngScale);
-    final next = LatLng(
-      spot.position.latitude + latDelta,
-      spot.position.longitude + lngDelta,
+    final next = offsetLatLngMeters(
+      spot.position,
+      latMeters: latMeters,
+      lngMeters: lngMeters,
     );
+    if (next == null) return;
     setState(() {
       spot.position = next;
       _setManualMeasurementLocation(next, holdBeforeGpsResume: false);
@@ -2044,7 +2095,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
               ),
             ),
           ),
-        if (_correctingSpotId != null)
+        if (_correctingSpotId != null ||
+            _nextLocationAdjustment.arrowsVisible)
           Positioned(
             right: 12,
             bottom: 64,
@@ -2053,25 +2105,33 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
               children: [
                 _NudgeButton(
                   icon: Icons.arrow_upward,
-                  onTap: () => _nudgeCorrectingSpot(latMeters: 0.5),
+                  onTap: () => _nudgeVisibleLocation(
+                    latMeters: NextLocationAdjustment.stepMeters,
+                  ),
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _NudgeButton(
                       icon: Icons.arrow_back,
-                      onTap: () => _nudgeCorrectingSpot(lngMeters: -0.5),
+                      onTap: () => _nudgeVisibleLocation(
+                        lngMeters: -NextLocationAdjustment.stepMeters,
+                      ),
                     ),
                     const SizedBox(width: 48),
                     _NudgeButton(
                       icon: Icons.arrow_forward,
-                      onTap: () => _nudgeCorrectingSpot(lngMeters: 0.5),
+                      onTap: () => _nudgeVisibleLocation(
+                        lngMeters: NextLocationAdjustment.stepMeters,
+                      ),
                     ),
                   ],
                 ),
                 _NudgeButton(
                   icon: Icons.arrow_downward,
-                  onTap: () => _nudgeCorrectingSpot(latMeters: -0.5),
+                  onTap: () => _nudgeVisibleLocation(
+                    latMeters: -NextLocationAdjustment.stepMeters,
+                  ),
                 ),
               ],
             ),
@@ -2101,7 +2161,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
           Positioned(
             left: 12,
             right: 72,
-            bottom: 72,
+            bottom: 12,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
@@ -2281,6 +2341,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
       }
     }
     _manualLocationHoldTimer?.cancel();
+    _nextLocationAdjustment.disarm();
     final gpsLocation = _currentGpsLocation;
     setState(() {
       _correctingSpotId = null;
@@ -2329,6 +2390,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
       }
       if (_correctingSpotId != null && ids.contains(_correctingSpotId)) {
         _correctingSpotId = null;
+        _manualLocationHoldTimer?.cancel();
+        _nextLocationAdjustment.disarm();
         _manualCorrectedLocation = null;
       }
     });

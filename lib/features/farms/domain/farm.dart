@@ -4,6 +4,9 @@ class Farm {
   final String? cultivationMethod;
   final String? cropType;
   final List<Map<String, double>> boundaryPolygon;
+  final String? ownerName;
+  final bool isOwner;
+  final bool canEdit;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -13,6 +16,9 @@ class Farm {
     this.cultivationMethod,
     this.cropType,
     required this.boundaryPolygon,
+    this.ownerName,
+    this.isOwner = true,
+    this.canEdit = true,
     this.createdAt,
     this.updatedAt,
   });
@@ -39,6 +45,9 @@ class Farm {
       cultivationMethod: json['cultivation_method'] as String?,
       cropType: json['crop_type'] as String?,
       boundaryPolygon: boundaryPolygonList,
+      ownerName: json['owner_name'] as String?,
+      isOwner: json['is_owner'] as bool? ?? true,
+      canEdit: json['can_edit'] as bool? ?? true,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : null,
@@ -55,6 +64,9 @@ class Farm {
       'cultivation_method': cultivationMethod,
       'crop_type': cropType,
       'boundary_polygon': boundaryPolygon,
+      'owner_name': ownerName,
+      'is_owner': isOwner,
+      'can_edit': canEdit,
       'created_at': createdAt?.toIso8601String(),
       'updated_at': updatedAt?.toIso8601String(),
     };

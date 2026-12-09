@@ -70,7 +70,7 @@ class _FarmSelectScreenState extends State<FarmSelectScreen> {
       final farms = await _farmRepository.getFarms();
       if (!mounted) return;
       setState(() {
-        _farms = farms;
+        _farms = farms.where((farm) => farm.canEdit).toList();
         _isUsingCachedFarms = _farmRepository.wasLastResultFromCache;
         _isLoading = false;
       });

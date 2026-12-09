@@ -581,7 +581,7 @@ class _FarmFormScreenState extends State<FarmFormScreen> {
 
                       // 栽培方式（プルダウン）
                       DropdownButtonFormField<String>(
-                        value: _selectedCultivationMethod,
+                        initialValue: _selectedCultivationMethod,
                         decoration: InputDecoration(
                           labelText: '栽培方式（任意）',
                           hintText: '選択してください',

@@ -15,24 +15,27 @@ class FarmTimelineTab extends StatelessWidget {
     super.key,
     required this.farmId,
     required this.isProvisional,
+    this.canEdit = true,
   });
 
   final int farmId;
   final bool isProvisional;
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => TimelineNotifier(farmId: farmId)..loadInitial(),
-      child: _TimelineView(isProvisional: isProvisional),
+      child: _TimelineView(isProvisional: isProvisional, canEdit: canEdit),
     );
   }
 }
 
 class _TimelineView extends StatelessWidget {
-  const _TimelineView({required this.isProvisional});
+  const _TimelineView({required this.isProvisional, required this.canEdit});
 
   final bool isProvisional;
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -69,17 +72,17 @@ class _TimelineView extends StatelessWidget {
             return switch (item) {
               MeasurementTimelineItem() => _MeasurementCard(
                 item: item,
-                onEdit: item.isManual
+                onEdit: canEdit && item.isManual
                     ? () => _editManualResult(context, state, item)
                     : null,
-                onDelete: item.isManual
+                onDelete: canEdit && item.isManual
                     ? () => _deleteManualResult(context, state, item)
                     : null,
               ),
               WorkLogTimelineItem() => _WorkLogCard(
                 item: item,
-                onEdit: () => _editWorkLog(context, state, item),
-                onDelete: () => _deleteWorkLog(context, state, item),
+                onEdit: canEdit ? () => _editWorkLog(context, state, item) : null,
+                onDelete: canEdit ? () => _deleteWorkLog(context, state, item) : null,
               ),
               UnknownTimelineItem() => const SizedBox.shrink(),
             };
@@ -91,6 +94,7 @@ class _TimelineView extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(child: body),
+        if (canEdit)
         Positioned(
           right: 16,
           bottom: 16,
@@ -662,6 +666,7 @@ class _WorkLogCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (onEdit != null || onDelete != null)
                         PopupMenuButton<String>(
                           tooltip: '作業記録メニュー',
                           onSelected: (value) {

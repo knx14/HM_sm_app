@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import '../../auth/data/amplify_auth_service.dart';
 import '../../auth/domain/auth_repository.dart';
 import '../../../providers/user_provider.dart';
-import '../../../app/routes.dart';
+import '../../account/presentation/post_sign_in_navigation.dart';
 import 'reset_password_screen.dart';
 
 class SignInScreen extends StatefulWidget {
@@ -68,11 +68,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
       // 認証前の画面を履歴から除去し、戻る操作でログイン画面へ
       // 戻れないようにする。
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.main,
-        (route) => false,
-      );
+      await openHomeAfterSignIn(context);
     } catch (e) {
       if (!mounted) return;
       final errorMessage = _parseError(e);
