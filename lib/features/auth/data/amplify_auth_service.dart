@@ -1,6 +1,11 @@
 import 'package:amplify_flutter/amplify_flutter.dart';
 import 'package:amplify_auth_cognito/amplify_auth_cognito.dart';
 
+/// Cognito の表示名を更新できなかったとき。DB はまだ変えない。
+class DisplayNameUpdateException implements Exception {
+  const DisplayNameUpdateException();
+}
+
 //cognito認証を直接操作するサービス層
 class AmplifyAuthService {
   Future<bool> isSignedIn() async {
@@ -13,12 +18,12 @@ class AmplifyAuthService {
     required String email,
     required String password,
     required String name,
-    required String jaName,
+    required String organization,
   }) async {
     final userAttributes = {
       CognitoUserAttributeKey.email: email,
       CognitoUserAttributeKey.name: name,
-      const CognitoUserAttributeKey.custom('ja_name'): jaName,
+      const CognitoUserAttributeKey.custom('organization'): organization,
     };
 
     await Amplify.Auth.signUp(
@@ -124,6 +129,25 @@ class AmplifyAuthService {
   Future<String?> userSub() async {
     final session = await Amplify.Auth.fetchAuthSession() as CognitoAuthSession;
     return session.userSubResult.value;
+  }
+
+  /// ログイン中のユーザー自身の Cognito `name` を更新する。
+  /// 確認コード待ちになる属性は、ここでは確定扱いにしない。
+  Future<void> updateDisplayName(String name) async {
+    try {
+      final result = await Amplify.Auth.updateUserAttribute(
+        userAttributeKey: CognitoUserAttributeKey.name,
+        value: name,
+      );
+      if (!result.isUpdated ||
+          result.nextStep.updateAttributeStep != AuthUpdateAttributeStep.done) {
+        throw const DisplayNameUpdateException();
+      }
+    } on DisplayNameUpdateException {
+      rethrow;
+    } catch (_) {
+      throw const DisplayNameUpdateException();
+    }
   }
 
   Future<String?> userDisplayName() async {
