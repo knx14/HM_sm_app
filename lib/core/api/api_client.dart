@@ -1,11 +1,14 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import '../../app/app_navigator.dart';
+import '../../app/routes.dart';
 import '../../features/auth/data/amplify_auth_service.dart';
 
 class ApiClient {
   final Dio dio;
   final AmplifyAuthService authService;
   final String baseUrl;
+  static bool _returningToSignIn = false;
 
   ApiClient({
     required this.baseUrl,
@@ -36,14 +39,32 @@ class ApiClient {
         _debugLog('API response: ${response.statusCode} ${response.requestOptions.uri}');
         handler.next(response);
       },
-      onError: (error, handler) {
+      onError: (error, handler) async {
         _debugLog(
           'API error: ${error.requestOptions.method} ${error.requestOptions.uri} '
           'status=${error.response?.statusCode} type=${error.type}',
         );
         handler.next(error);
+        if (error.response?.statusCode == 401) {
+          await _returnToSignIn();
+        }
       },
     ));
+  }
+
+  Future<void> _returnToSignIn() async {
+    if (_returningToSignIn) return;
+    _returningToSignIn = true;
+    try {
+      await authService.signOut();
+    } catch (_) {
+      // すでにセッションが無い場合もログイン画面へ戻す。
+    }
+    appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+      AppRoutes.signIn,
+      (route) => false,
+    );
+    _returningToSignIn = false;
   }
 
   void _debugLog(String message) {

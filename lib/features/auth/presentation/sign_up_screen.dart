@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../auth/data/amplify_auth_service.dart';
 import '../../auth/domain/auth_repository.dart';
+import '../../account/domain/organization_name.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -13,7 +14,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _name = TextEditingController();
-  final _jaName = TextEditingController();
+  final _organization = TextEditingController();
   final _code = TextEditingController();
   final _repo = AuthRepository(AmplifyAuthService());
 
@@ -26,19 +27,25 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _email.dispose();
     _password.dispose();
     _name.dispose();
-    _jaName.dispose();
+    _organization.dispose();
     _code.dispose();
     super.dispose();
   }
 
   Future<void> _signUp() async {
+    final organizationError = OrganizationName.validate(_organization.text);
+    if (organizationError != null) {
+      setState(() => _error = organizationError);
+      return;
+    }
+
     setState(() { _loading = true; _error = null; });
     try {
       await _repo.signUp(
         email: _email.text.trim(),
         password: _password.text,
         name: _name.text.trim(),
-        jaName: _jaName.text.trim(),
+        organization: OrganizationName.trim(_organization.text),
       );
       setState(() => _awaitingCode = true);
     } catch (e) {
@@ -46,8 +53,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
       if (errorMessage.contains('invalidpasswordexception')) {
         setState(() => _error = 'パスワードは8文字以上で、数字・特殊文字（^ \$ * . [ ] { } ( ) ? - " ! @ # % & / \\ , > < \' : ; | _ ~ ` + =）・大文字・小文字をそれぞれ1つ以上含む必要があります。');
       } else if (errorMessage.contains('invalidparameterexception')) {
-        if (errorMessage.contains('ja_name')) {
-          setState(() => _error = '所属している農業共同組合名の入力に問題があります。正しい名前を入力してください。');
+        if (errorMessage.contains('organization')) {
+          setState(() => _error = '所属の入力に問題があります。正しい名前を入力してください。');
         } else {
           setState(() => _error = '入力された情報に問題があります。すべての項目を正しく入力してください。');
         }
@@ -134,8 +141,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 decoration: const InputDecoration(labelText: 'フルネーム'),
               ),
               TextField(
-                controller: _jaName,
-                decoration: const InputDecoration(labelText: '所属している農業共同組合名'),
+                controller: _organization,
+                maxLength: OrganizationName.maxLength,
+                decoration: const InputDecoration(
+                  labelText: '所属（必須）',
+                  helperText: '農業協同組合・支所・会社名など',
+                ),
               ),
               const SizedBox(height: 24),
               if (_error != null)

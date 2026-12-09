@@ -4,6 +4,7 @@ import '../../auth/data/amplify_auth_service.dart';
 import '../../auth/domain/auth_repository.dart';
 import '../../../app/routes.dart';
 import '../../../providers/user_provider.dart';
+import '../../account/presentation/post_sign_in_navigation.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -39,7 +40,7 @@ class _SplashScreenState extends State<SplashScreen> {
           if (!mounted) return;
           if (userId != null) {
             userProvider.setUserId(userId, displayName: displayName);
-            Navigator.pushReplacementNamed(context, AppRoutes.main);
+            await openHomeAfterSignIn(context);
           } else {
             userProvider.setError('ユーザIDの取得に失敗しました');
             Navigator.pushReplacement(

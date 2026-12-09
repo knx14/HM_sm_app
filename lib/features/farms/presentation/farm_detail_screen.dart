@@ -118,6 +118,7 @@ class _FarmDetailScreenState extends State<FarmDetailScreen> {
                     FarmTimelineTab(
                       farmId: widget.farm.id,
                       isProvisional: widget.farm.isProvisional,
+                      canEdit: widget.farm.canEdit,
                     ),
                   ],
                 ),
@@ -153,6 +154,8 @@ class _FarmHeader extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: [
+          if (!farm.isOwner && (farm.ownerName ?? '').isNotEmpty)
+            _InfoChip(icon: Icons.person_outline, label: farm.ownerName!),
           _InfoChip(icon: Icons.grass, label: farm.cropType ?? '作物未設定'),
           _InfoChip(
             icon: Icons.eco_outlined,

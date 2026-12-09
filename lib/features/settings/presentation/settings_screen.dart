@@ -3,7 +3,11 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/api/api_client_factory.dart';
 import '../../../providers/user_provider.dart';
+import '../../account/data/me_repository.dart';
+import '../../account/presentation/name_screen.dart';
+import '../../account/presentation/organization_screen.dart';
 import '../../auth/data/amplify_auth_service.dart';
 import '../../auth/domain/auth_repository.dart';
 import '../../measure/presentation/measurement_session_screen.dart'
@@ -32,6 +36,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadInfo();
     _loadSyncMode();
     _loadSoundEnabled();
+    _loadOrganization();
+  }
+
+  Future<void> _loadOrganization() async {
+    final userProvider = context.read<UserProvider>();
+    if (userProvider.organization != null) return;
+    try {
+      final profile = await MeRepository(buildApiClient()).fetch();
+      userProvider.setOrganization(profile.organization);
+    } catch (_) {
+      // オフラインなどで取得できないときは「未取得」のまま表示する
+    }
+  }
+
+  String _organizationLabel(String? organization) {
+    final value = organization?.trim();
+    return value == null || value.isEmpty ? '未取得' : value;
+  }
+
+  Future<void> _editName(String? current) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NameScreen(initialValue: current),
+      ),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('氏名を変更しました')));
+    }
+  }
+
+  Future<void> _editOrganization(String? current) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OrganizationScreen(initialValue: current),
+      ),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('所属を変更しました')));
+    }
   }
 
   Future<void> _loadSyncMode() async {
@@ -170,6 +219,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: Text(user.displayName),
             subtitle: Text(user.userId ?? '未取得'),
             leading: const Icon(Icons.person_outline),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _editName(user.storedDisplayName),
+          ),
+          ListTile(
+            title: const Text('所属'),
+            subtitle: Text(_organizationLabel(user.organization)),
+            leading: const Icon(Icons.groups_outlined),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _editOrganization(user.organization),
           ),
           ListTile(
             title: const Text('ログアウト'),

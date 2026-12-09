@@ -10,12 +10,12 @@ class AuthRepository {
     required String email,
     required String password,
     required String name,
-    required String jaName,
+    required String organization,
   }) => _service.singnUp(
     email: email,
     password: password,
     name: name,
-    jaName: jaName,
+    organization: organization,
   );
 
   Future<void> confirmSignUp({required String email, required String code}) =>

@@ -203,6 +203,7 @@ class _FarmScreenState extends State<FarmScreen> {
     if (q.isEmpty) return _farms;
     return _farms.where((farm) {
       return farm.farmName.contains(q) ||
+          (farm.ownerName?.contains(q) ?? false) ||
           (farm.cropType?.contains(q) ?? false) ||
           (farm.cultivationMethod?.contains(q) ?? false);
     }).toList();
@@ -368,7 +369,7 @@ class _FarmScreenState extends State<FarmScreen> {
                 MaterialPageRoute(builder: (_) => FarmDetailScreen(farm: farm)),
               );
             },
-            onEdit: () => _openEditForm(farm),
+            onEdit: farm.canEdit ? () => _openEditForm(farm) : null,
           );
         },
       ),
@@ -385,7 +386,7 @@ class _FarmCard extends StatelessWidget {
     required this.googleMapsApiKey,
     required this.cardRadius,
     required this.onTap,
-    required this.onEdit,
+    this.onEdit,
   });
 
   final Farm farm;
@@ -395,7 +396,7 @@ class _FarmCard extends StatelessWidget {
   final String? googleMapsApiKey;
   final double cardRadius;
   final VoidCallback onTap;
-  final VoidCallback onEdit;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -473,6 +474,13 @@ class _FarmCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 2),
+                        if (!farm.isOwner && (farm.ownerName ?? '').isNotEmpty)
+                          Text(
+                            farm.ownerName!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.homeAuxStyle(colorScheme),
+                          ),
                         Text(
                           [
                             farm.cropType ?? farm.cultivationMethod ?? '作物未設定',
@@ -488,6 +496,7 @@ class _FarmCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
+                  if (onEdit != null)
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: '圃場を編集',
