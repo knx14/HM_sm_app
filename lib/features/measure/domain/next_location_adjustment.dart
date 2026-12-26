@@ -6,6 +6,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 /// 測定後のピン修正（別の地点を編集する状態）とは混ぜない。
 class NextLocationAdjustment {
   static const Duration holdDuration = Duration(seconds: 5);
+  /// 未設定時の既定ピッチ。実際の移動量は設定画面の選択値を使う。
   static const double stepMeters = 0.5;
 
   bool arrowsVisible = false;

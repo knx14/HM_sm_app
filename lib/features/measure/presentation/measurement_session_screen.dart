@@ -17,6 +17,7 @@ import '../../farms/data/farm_repository.dart';
 import '../../farms/domain/farm.dart';
 import '../../results/data/results_repository.dart';
 import '../../results/domain/result_map.dart';
+import '../../settings/domain/location_nudge_settings_store.dart';
 import '../../sync/domain/sync_settings_store.dart';
 import '../constants/app_constants.dart';
 import '../data/measurement_local_paths.dart';
@@ -273,6 +274,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   final MeasureSettingsStore _measureSettingsStore = MeasureSettingsStore();
   final PendingUploadStore _pendingUploadStore = PendingUploadStore();
   final SyncSettingsStore _syncSettingsStore = SyncSettingsStore();
+  final LocationNudgeSettingsStore _locationNudgeSettingsStore =
+      LocationNudgeSettingsStore();
   final ResultMapCacheStore _resultMapCacheStore = ResultMapCacheStore();
   final LocalMeasurementPinStore _localMeasurementPinStore =
       LocalMeasurementPinStore();
@@ -281,6 +284,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   final MeasurementSoundService _soundService = MeasurementSoundService();
   late final ResultsRepository _resultsRepository;
   SyncMode _syncMode = SyncMode.auto;
+  double _locationNudgeStepMeters =
+      LocationNudgeSettingsStore.defaultStepMeters;
 
   bool _isConnected = false;
   bool _isConnecting = false;
@@ -364,6 +369,12 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     final mode = await _syncSettingsStore.loadSyncMode();
     if (!mounted) return;
     setState(() => _syncMode = mode);
+  }
+
+  Future<void> _loadLocationNudgeStepMeters() async {
+    final meters = await _locationNudgeSettingsStore.loadStepMeters();
+    if (!mounted) return;
+    setState(() => _locationNudgeStepMeters = meters);
   }
 
   Future<void> _startGpsPositionUpdates() async {
@@ -510,6 +521,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     SerialComm.addDisconnectListener(_onUsbDisconnected);
     _loadSavedMeasureSettings();
     _loadSyncMode();
+    _loadLocationNudgeStepMeters();
   }
 
   @override
@@ -2106,7 +2118,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                 _NudgeButton(
                   icon: Icons.arrow_upward,
                   onTap: () => _nudgeVisibleLocation(
-                    latMeters: NextLocationAdjustment.stepMeters,
+                    latMeters: _locationNudgeStepMeters,
                   ),
                 ),
                 Row(
@@ -2115,14 +2127,14 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                     _NudgeButton(
                       icon: Icons.arrow_back,
                       onTap: () => _nudgeVisibleLocation(
-                        lngMeters: -NextLocationAdjustment.stepMeters,
+                        lngMeters: -_locationNudgeStepMeters,
                       ),
                     ),
                     const SizedBox(width: 48),
                     _NudgeButton(
                       icon: Icons.arrow_forward,
                       onTap: () => _nudgeVisibleLocation(
-                        lngMeters: NextLocationAdjustment.stepMeters,
+                        lngMeters: _locationNudgeStepMeters,
                       ),
                     ),
                   ],
@@ -2130,7 +2142,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                 _NudgeButton(
                   icon: Icons.arrow_downward,
                   onTap: () => _nudgeVisibleLocation(
-                    latMeters: -NextLocationAdjustment.stepMeters,
+                    latMeters: -_locationNudgeStepMeters,
                   ),
                 ),
               ],
