@@ -13,6 +13,7 @@ import '../../auth/domain/auth_repository.dart';
 import '../../measure/presentation/measurement_session_screen.dart'
     show MeasurementStateProvider;
 import '../../sync/domain/sync_settings_store.dart';
+import '../domain/location_nudge_settings_store.dart';
 import '../domain/sound_settings_store.dart';
 import 'measurement_params_screen.dart';
 
@@ -26,9 +27,13 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final SyncSettingsStore _syncSettingsStore = SyncSettingsStore();
   final SoundSettingsStore _soundSettingsStore = SoundSettingsStore();
+  final LocationNudgeSettingsStore _locationNudgeSettingsStore =
+      LocationNudgeSettingsStore();
   String _version = '-';
   SyncMode _syncMode = SyncMode.auto;
   bool _soundEnabled = SoundSettingsStore.defaultEnabled;
+  double _locationNudgeStepMeters =
+      LocationNudgeSettingsStore.defaultStepMeters;
 
   @override
   void initState() {
@@ -36,6 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadInfo();
     _loadSyncMode();
     _loadSoundEnabled();
+    _loadLocationNudgeStepMeters();
     _loadOrganization();
   }
 
@@ -95,6 +101,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _soundEnabled = enabled);
   }
 
+  Future<void> _loadLocationNudgeStepMeters() async {
+    final meters = await _locationNudgeSettingsStore.loadStepMeters();
+    if (!mounted) return;
+    setState(() => _locationNudgeStepMeters = meters);
+  }
+
   Future<void> _setSoundEnabled(bool enabled) async {
     if (enabled == _soundEnabled) return;
     setState(() => _soundEnabled = enabled);
@@ -149,6 +161,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _syncSettingsStore.saveSyncMode(selected);
     if (!mounted) return;
     setState(() => _syncMode = selected);
+  }
+
+  Future<void> _selectLocationNudgeStepMeters() async {
+    final selected = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('位置微調整のピッチ'),
+        children: [
+          for (final meters in LocationNudgeSettingsStore.allowedStepMeters)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, meters),
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(
+                  _locationNudgeStepMeters == meters
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: _locationNudgeStepMeters == meters
+                      ? Theme.of(dialogContext).colorScheme.primary
+                      : null,
+                ),
+                title: Text(LocationNudgeSettingsStore.labelFor(meters)),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null || selected == _locationNudgeStepMeters) return;
+    await _locationNudgeSettingsStore.saveStepMeters(selected);
+    if (!mounted) return;
+    setState(() => _locationNudgeStepMeters = selected);
   }
 
   Future<void> _loadInfo() async {
@@ -264,6 +307,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             secondary: Icon(
               _soundEnabled ? Icons.volume_up_outlined : Icons.volume_off_outlined,
             ),
+          ),
+          ListTile(
+            title: const Text('位置微調整のピッチ'),
+            subtitle: Text(
+              '矢印1回で ${LocationNudgeSettingsStore.labelFor(_locationNudgeStepMeters)} 移動します',
+            ),
+            leading: const Icon(Icons.open_with),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _selectLocationNudgeStepMeters,
           ),
           ListTile(
             title: const Text('測定条件の設定'),

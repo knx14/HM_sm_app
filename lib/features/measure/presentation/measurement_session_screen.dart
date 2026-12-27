@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/api/api_client_factory.dart';
@@ -17,6 +18,7 @@ import '../../farms/data/farm_repository.dart';
 import '../../farms/domain/farm.dart';
 import '../../results/data/results_repository.dart';
 import '../../results/domain/result_map.dart';
+import '../../settings/domain/location_nudge_settings_store.dart';
 import '../../sync/domain/sync_settings_store.dart';
 import '../constants/app_constants.dart';
 import '../data/measurement_local_paths.dart';
@@ -273,6 +275,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   final MeasureSettingsStore _measureSettingsStore = MeasureSettingsStore();
   final PendingUploadStore _pendingUploadStore = PendingUploadStore();
   final SyncSettingsStore _syncSettingsStore = SyncSettingsStore();
+  final LocationNudgeSettingsStore _locationNudgeSettingsStore =
+      LocationNudgeSettingsStore();
   final ResultMapCacheStore _resultMapCacheStore = ResultMapCacheStore();
   final LocalMeasurementPinStore _localMeasurementPinStore =
       LocalMeasurementPinStore();
@@ -281,6 +285,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
   final MeasurementSoundService _soundService = MeasurementSoundService();
   late final ResultsRepository _resultsRepository;
   SyncMode _syncMode = SyncMode.auto;
+  double _locationNudgeStepMeters =
+      LocationNudgeSettingsStore.defaultStepMeters;
 
   bool _isConnected = false;
   bool _isConnecting = false;
@@ -364,6 +370,12 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     final mode = await _syncSettingsStore.loadSyncMode();
     if (!mounted) return;
     setState(() => _syncMode = mode);
+  }
+
+  Future<void> _loadLocationNudgeStepMeters() async {
+    final meters = await _locationNudgeSettingsStore.loadStepMeters();
+    if (!mounted) return;
+    setState(() => _locationNudgeStepMeters = meters);
   }
 
   Future<void> _startGpsPositionUpdates() async {
@@ -510,6 +522,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     SerialComm.addDisconnectListener(_onUsbDisconnected);
     _loadSavedMeasureSettings();
     _loadSyncMode();
+    _loadLocationNudgeStepMeters();
   }
 
   @override
@@ -535,6 +548,12 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
         ? SessionStep.measure
         : SessionStep.bg;
     _didBindSessionState = true;
+    if (_isConnected && _recallDone && !_hasAmpId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _sendIDCommand();
+      });
+    }
     _setupSerialComm();
     unawaited(_reloadPinsAndIcons());
     if (_selectedFarm != null) {
@@ -1314,6 +1333,14 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     }
     if (point == null) return;
 
+    if (!_hasAmpId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('センサIDを取得してから測定してください。')),
+      );
+      _sendIDCommand();
+      return;
+    }
+
     // _markerGeoStatus getter で赤マーカーの圃場内外を判定（安全弁）。
     // maps_toolkit による純粋な数学演算のため通信環境に一切依存しない。
     final status = _markerGeoStatus;
@@ -1366,11 +1393,24 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
       _appendLog('${AppConstants.errorInvalidMemoFormat}\n');
       return null;
     }
+    final ampId = _ampId?.trim();
+    if (ampId == null || ampId.isEmpty) {
+      _appendLog('センサIDが未取得のため保存できません\n');
+      _sendIDCommand();
+      return null;
+    }
     try {
       final settings = _currentSettings();
       final chartDataForCsv = _buildExecChartDataForCsvFromResponseLog(
         settings,
       );
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (!mounted) return null;
+      final mobileAppVer = packageInfo.version.trim();
+      if (mobileAppVer.isEmpty) {
+        _appendLog('アプリバージョンが取得できないため保存できません\n');
+        return null;
+      }
       final fileBase = await LocalSaveService.saveMeasurement(
         chartData: chartDataForCsv,
         userId: userId,
@@ -1378,7 +1418,8 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
         note1: note1,
         note2: note2,
         settings: settings,
-        ampId: _ampId,
+        ampId: ampId,
+        mobileAppVer: mobileAppVer,
         latitude: measurementLocation.latitude,
         longitude: measurementLocation.longitude,
         measurementNumber: measurementNumber,
@@ -1700,6 +1741,9 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
             _bgIsMeasuring = false;
             _bgDone = true;
             shouldPersist = true;
+            if (!_hasAmpId) {
+              shouldRequestSensorId = true;
+            }
             continue;
           }
           if (_isMeasuring) {
@@ -2106,7 +2150,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                 _NudgeButton(
                   icon: Icons.arrow_upward,
                   onTap: () => _nudgeVisibleLocation(
-                    latMeters: NextLocationAdjustment.stepMeters,
+                    latMeters: _locationNudgeStepMeters,
                   ),
                 ),
                 Row(
@@ -2115,14 +2159,14 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                     _NudgeButton(
                       icon: Icons.arrow_back,
                       onTap: () => _nudgeVisibleLocation(
-                        lngMeters: -NextLocationAdjustment.stepMeters,
+                        lngMeters: -_locationNudgeStepMeters,
                       ),
                     ),
                     const SizedBox(width: 48),
                     _NudgeButton(
                       icon: Icons.arrow_forward,
                       onTap: () => _nudgeVisibleLocation(
-                        lngMeters: NextLocationAdjustment.stepMeters,
+                        lngMeters: _locationNudgeStepMeters,
                       ),
                     ),
                   ],
@@ -2130,7 +2174,7 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
                 _NudgeButton(
                   icon: Icons.arrow_downward,
                   onTap: () => _nudgeVisibleLocation(
-                    latMeters: -NextLocationAdjustment.stepMeters,
+                    latMeters: -_locationNudgeStepMeters,
                   ),
                 ),
               ],
@@ -2210,10 +2254,16 @@ class _MeasurementSessionScreenState extends State<MeasurementSessionScreen> {
     );
   }
 
+  bool get _hasAmpId {
+    final value = _ampId?.trim();
+    return value != null && value.isNotEmpty;
+  }
+
   bool get _canStartMeasurement {
     return _isConnected &&
         _recallDone &&
         _bgDone &&
+        _hasAmpId &&
         _selectedFarm != null &&
         _effectiveMeasurementLocation != null &&
         !_isSerialBusy &&
