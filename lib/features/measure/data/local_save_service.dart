@@ -16,7 +16,8 @@ class LocalSaveService {
     required String note1,
     required String note2,
     required MeasureSettings settings,
-    required String? ampId,
+    required String ampId,
+    required String mobileAppVer,
     double? latitude,
     double? longitude,
     int? measurementNumber,
@@ -29,6 +30,12 @@ class LocalSaveService {
     }
     if (chartData.isEmpty) {
       throw ArgumentError('保存するデータがありません');
+    }
+    if (ampId.trim().isEmpty) {
+      throw ArgumentError('ampIdが空です');
+    }
+    if (mobileAppVer.trim().isEmpty) {
+      throw ArgumentError('mobileAppVerが空です');
     }
 
     final now = DateTime.now();
@@ -49,13 +56,47 @@ class LocalSaveService {
     await csvFile.writeAsString(csvContent);
 
     // JSON: メタデータ
-    final metadata = <String, dynamic>{
-      'timestamp': now.toIso8601String(),
+    final metadata = buildMeasurementMetadata(
+      timestamp: now,
+      userId: userId,
+      farmId: farmId,
+      note1: note1,
+      note2: note2,
+      ampId: ampId.trim(),
+      mobileAppVer: mobileAppVer.trim(),
+      settings: settings,
+      latitude: latitude,
+      longitude: longitude,
+      measurementNumber: measurementNumber,
+    );
+    await jsonFile.writeAsString(const JsonEncoder.withIndent('  ').convert(metadata));
+
+    return fileNameBase;
+  }
+
+  /// センサー測定のメタデータJSON。過去ファイルとの互換のため、読み出し側は
+  /// `mobileAppVer` の欠損を許す。
+  static Map<String, dynamic> buildMeasurementMetadata({
+    required DateTime timestamp,
+    required String userId,
+    required int farmId,
+    required String note1,
+    required String note2,
+    required String ampId,
+    required String mobileAppVer,
+    required MeasureSettings settings,
+    double? latitude,
+    double? longitude,
+    int? measurementNumber,
+  }) {
+    return <String, dynamic>{
+      'timestamp': timestamp.toIso8601String(),
       'userId': userId,
       'farmId': farmId,
       'note1': note1,
       'note2': note2,
       'ampId': ampId,
+      'mobileAppVer': mobileAppVer,
       if (latitude != null && longitude != null) 'latitude': latitude,
       if (latitude != null && longitude != null) 'longitude': longitude,
       'measurement_number': measurementNumber,
@@ -68,9 +109,6 @@ class LocalSaveService {
       'integration_time': settings.integrate.toString(),
       'average_count': settings.average.toString(),
     };
-    await jsonFile.writeAsString(const JsonEncoder.withIndent('  ').convert(metadata));
-
-    return fileNameBase;
   }
 }
 
